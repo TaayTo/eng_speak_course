@@ -55,7 +55,7 @@ const matShare = m => m.perDay / BASE_DAY_MIN;
 /* ---------- state ---------- */
 function defaultState() {
   return {
-    profile: { name: '', roll: '', batch: '' },
+    profile: { name: '', roll: '', batch: '', email: '' },
     dailyMin: 120,
     startDate: todayKey(),
     setupDone: false,
@@ -74,11 +74,59 @@ const USERS_KEY = 'esTracker.users';
 const userKey = id => `esTracker.u.${id}`;
 const normNo = v => { const t = String(v || '').trim().toLowerCase().replace(/\s+/g, ''); return /^\d+$/.test(t) ? String(Number(t)) : t; };
 const accountId = (batch, roll) => `b${normNo(batch)}-r${normNo(roll)}`;
+/* Every write goes to localStorage and to an IndexedDB copy. If one of them is
+   cleared, hydrate() puts the data back from the other one. */
+const idb = (() => {
+  let p;
+  const open = () => p || (p = new Promise((res, rej) => {
+    if (!('indexedDB' in window)) return rej(new Error('no idb'));
+    const r = indexedDB.open('esTracker', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('kv');
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  }));
+  const tx = (mode, fn) => open().then(db => new Promise(res => {
+    const t = db.transaction('kv', mode); const out = fn(t.objectStore('kv'));
+    t.oncomplete = () => res(out && out.result); t.onerror = () => res(undefined);
+  })).catch(() => undefined);
+  return {
+    set: (k, v) => tx('readwrite', st => { st.put(v, k); }),
+    del: k => tx('readwrite', st => { st.delete(k); }),
+    all: () => open().then(db => new Promise(res => {
+      const out = {}, c = db.transaction('kv').objectStore('kv').openCursor();
+      c.onsuccess = () => { const cur = c.result; if (cur) { out[cur.key] = cur.value; cur.continue(); } else res(out); };
+      c.onerror = () => res(out);
+    })).catch(() => ({})),
+  };
+})();
+function store(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* ignore */ } idb.set(k, v); }
+function unstore(k) { try { localStorage.removeItem(k); } catch (e) { /* ignore */ } idb.del(k); }
+async function hydrate() {
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* ignore */ }
+  const all = await idb.all();
+  let restored = false;
+  for (const k in all) {
+    if (k.startsWith('esTracker.') && localStorage.getItem(k) === null) {
+      try { localStorage.setItem(k, all[k]); restored = true; } catch (e) { /* ignore */ }
+    }
+  }
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (k && k.startsWith('esTracker.') && !(k in all)) idb.set(k, localStorage.getItem(k));
+  }
+  if (restored) {
+    users = loadUsers();
+    state = users.current ? load() : defaultState();
+    applyTheme(); render();
+  }
+}
+const validEmail = v => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
+
 function loadUsers() {
   try { const u = JSON.parse(localStorage.getItem(USERS_KEY)); if (u && Array.isArray(u.list)) return u; } catch (e) { /* ignore */ }
   return { current: null, list: [] };
 }
-function saveUsers() { try { localStorage.setItem(USERS_KEY, JSON.stringify(users)); } catch (e) { /* ignore */ } }
+function saveUsers() { store(USERS_KEY, JSON.stringify(users)); }
 let users = loadUsers();
 let state = users.current ? load() : defaultState();
 const ui = { range: { home: '7', profile: '30' }, tab: 'home', trackMat: 'rm', trackLevel: null, calY: null, calM: null, calcMin: null, read: null, setupMin: 120 };
@@ -92,9 +140,10 @@ function load() {
 }
 function save() {
   if (!users.current) return;
-  try { localStorage.setItem(userKey(users.current), JSON.stringify(state)); } catch (e) { /* ignore */ }
+  store(userKey(users.current), JSON.stringify(state));
   const u = users.list.find(x => x.id === users.current);
-  if (u && u.name !== state.profile.name) { u.name = state.profile.name; saveUsers(); }
+  const email = (state.profile.email || '').toLowerCase();
+  if (u && (u.name !== state.profile.name || (u.email || '') !== email)) { u.name = state.profile.name; u.email = email; saveUsers(); }
 }
 
 function signIn(batch, roll) {
@@ -107,12 +156,14 @@ function signIn(batch, roll) {
     // first sign-in on a phone that used the app before accounts existed: keep that progress
     try {
       const legacy = localStorage.getItem(STORE_KEY);
-      if (legacy && !users.list.length) { fresh = Object.assign(defaultState(), JSON.parse(legacy)); localStorage.removeItem(STORE_KEY); }
+      if (legacy && !users.list.length) { fresh = Object.assign(defaultState(), JSON.parse(legacy)); unstore(STORE_KEY); }
     } catch (e) { /* ignore */ }
     fresh.profile = Object.assign({}, fresh.profile, { batch, roll });
-    users.list.push({ id, batch, roll, name: fresh.profile.name || '' });
-    try { localStorage.setItem(userKey(id), JSON.stringify(fresh)); } catch (e) { /* ignore */ }
+    users.list.push({ id, batch, roll, name: fresh.profile.name || '', email: '' });
+    store(userKey(id), JSON.stringify(fresh));
   }
+  const acct = users.list.find(u => u.id === id);
+  if (acct) delete acct.hidden;
   saveUsers();
   state = load();
   ui.tab = 'home'; ui.read = null; ui.trackLevel = null; ui.setupMin = 120; ui.calcMin = null;
@@ -127,13 +178,31 @@ function signOut() {
   render(); window.scrollTo(0, 0);
 }
 function removeAccount(id) {
-  users.list = users.list.filter(u => u.id !== id);
-  try { localStorage.removeItem(userKey(id)); } catch (e) { /* ignore */ }
+  const u = users.list.find(x => x.id === id);
+  if (u) u.hidden = true;
   saveUsers(); render();
+}
+function restoreSheet() {
+  openSheet(`
+    <h3>Restore with email</h3>
+    <div class="small muted">Enter the recovery email you added to your account.</div>
+    <div class="field mt"><label for="r-email">Email</label><input id="r-email" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com"></div>
+    <div class="row">
+      <button class="btn ghost grow" data-sheet="cancel">Cancel</button>
+      <button class="btn primary grow" data-sheet="go">Restore</button>
+    </div>`, e => {
+    if (!e.target.closest('[data-sheet="go"]')) return;
+    const em = document.getElementById('r-email').value.trim().toLowerCase();
+    if (!validEmail(em)) { toast('Enter a valid email'); return; }
+    const u = users.list.find(x => (x.email || '') === em);
+    if (!u) { toast('No account with this email in this browser'); return; }
+    closeSheet(); signIn(u.batch, u.roll);
+  });
+  setTimeout(() => document.getElementById('r-email')?.focus(), 50);
 }
 
 function viewLogin() {
-  const saved = users.list;
+  const saved = users.list.filter(u => !u.hidden);
   return `
     <div class="welcome">
       <img class="logo" src="icon.svg" alt="">
@@ -154,6 +223,7 @@ function viewLogin() {
         <div class="field grow"><label for="l-roll">Roll No.</label><input id="l-roll" inputmode="numeric" placeholder="e.g. 12" autocomplete="off"></div>
       </div>
       <button class="btn primary lg block" data-action="login">Continue</button>
+      <button class="btn ghost block mt" data-action="restoreEmail">${ic('upload')} Restore with email</button>
     </div>
     <p class="small muted" style="margin:0 6px">Each Batch + Roll keeps its own progress on this phone.</p>
     <div style="height:12px"></div>`;
@@ -508,6 +578,7 @@ function viewSetup() {
     </div>
     <div class="card">
       <div class="field"><label for="f-name">Full name</label><input id="f-name" autocomplete="name" placeholder="Your name"></div>
+      <div class="field"><label for="f-email">Recovery email</label><input id="f-email" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com"></div>
       <div class="small muted">Batch ${esc(state.profile.batch)} · Roll ${esc(state.profile.roll)} · <a href="#" data-action="logout">Not you?</a></div>
     </div>
     <div class="card">
@@ -905,6 +976,7 @@ function viewProfile() {
     <section class="list">
       <button class="li" data-action="export"><span class="chip-ic blue">${ic('download')}</span><span class="lbl grow">Download backup</span><span class="val">${ic('right')}</span></button>
       <label class="li" style="cursor:pointer"><span class="chip-ic blue">${ic('upload')}</span><span class="lbl grow">Restore from backup</span><span class="val">${ic('right')}</span><input type="file" id="importFile" accept="application/json" hidden></label>
+      <button class="li" data-action="editProfile"><span class="chip-ic ${p.email ? 'green' : 'red'}">${ic('user')}</span><span class="lbl grow">Recovery email</span><span class="val">${p.email ? esc(p.email) : '<b style="color:var(--danger)">Add now</b>'} ${ic('right')}</span></button>
       <button class="li" data-action="logout"><span class="chip-ic amber">${ic('user')}</span><span class="lbl grow">Switch account / Sign out</span><span class="val">${ic('right')}</span></button>
       <button class="li" data-action="reset"><span class="chip-ic red">${ic('trash')}</span><span class="lbl grow" style="color:var(--danger)">Reset everything</span><span class="val">${ic('right')}</span></button>
     </section>
@@ -991,7 +1063,7 @@ function resetSheet() {
     </div>`, e => {
     if (e.target.closest('[data-sheet="go"]')) {
       if (document.getElementById('rc').value.trim().toUpperCase() !== 'RESET') { toast('Type RESET to confirm'); return; }
-      state = Object.assign(defaultState(), { theme: state.theme, profile: { name: '', roll: state.profile.roll, batch: state.profile.batch } }); save(); closeSheet();
+      state = Object.assign(defaultState(), { theme: state.theme, profile: { name: '', roll: state.profile.roll, batch: state.profile.batch, email: state.profile.email || '' } }); save(); closeSheet();
       ui.tab = 'home'; ui.setupMin = 120; ui.calcMin = null; ui.read = null; ui.trackLevel = null;
       render(); window.scrollTo(0, 0); toast('Everything has been reset');
     }
@@ -1001,6 +1073,10 @@ function resetSheet() {
 function finishSetup() {
   const name = document.getElementById('f-name').value.trim();
   if (!name) { toast('Please enter your name'); document.getElementById('f-name').focus(); return; }
+  const email = document.getElementById('f-email').value.trim().toLowerCase();
+  if (!validEmail(email)) { toast('Enter a valid email'); document.getElementById('f-email').focus(); return; }
+  const taken = users.list.find(u => u.email === email && u.id !== users.current);
+  if (taken) { toast(`This email is already used by Batch ${taken.batch} · Roll ${taken.roll}`); return; }
   const v = ui.setupMin;
   openSheet(`
     <h3>Lock ${fmtMin(v)} a day?</h3>
@@ -1010,7 +1086,7 @@ function finishSetup() {
       <button class="btn primary grow" data-sheet="ok">${ic('lock')} Lock &amp; start</button>
     </div>`, e => {
     if (!e.target.closest('[data-sheet="ok"]')) return;
-    state.profile = Object.assign({}, state.profile, { name });
+    state.profile = Object.assign({}, state.profile, { name, email });
     state.dailyMin = v;
     state.startDate = todayKey();
     state.setupDone = true;
@@ -1029,6 +1105,7 @@ function profileSheet() {
       ${state.photo ? `<button class="btn sm ghost danger" data-sheet="rmphoto">Remove</button>` : ''}
     </div>
     <div class="field mt"><label for="f-name">Full name</label><input id="f-name" value="${esc(p.name)}" autocomplete="name"></div>
+    <div class="field"><label for="f-email">Recovery email</label><input id="f-email" type="email" inputmode="email" value="${esc(p.email || '')}" autocomplete="email" placeholder="you@example.com"></div>
     <div class="small muted" style="margin:-4px 2px 14px">Batch ${esc(p.batch)} · Roll ${esc(p.roll)} (your sign-in, can't be changed)</div>
     <div class="row">
       <button class="btn ghost grow" data-sheet="cancel">Cancel</button>
@@ -1043,7 +1120,11 @@ function profileSheet() {
 function saveProfile() {
   const name = document.getElementById('f-name').value.trim();
   if (!name) { toast('Please enter your name'); return; }
-  state.profile = Object.assign({}, state.profile, { name });
+  const email = document.getElementById('f-email').value.trim().toLowerCase();
+  if (!validEmail(email)) { toast('Enter a valid email'); return; }
+  const taken = users.list.find(u => u.email === email && u.id !== users.current);
+  if (taken) { toast(`This email is already used by Batch ${taken.batch} · Roll ${taken.roll}`); return; }
+  state.profile = Object.assign({}, state.profile, { name, email });
   save(); closeSheet(); render(); toast('Saved');
 }
 
@@ -1066,7 +1147,7 @@ function importBackup(e) {
       if (!confirm('Restoring will replace all current progress. Continue?')) return;
       const me = state.profile;
       state = Object.assign(defaultState(), data);
-      state.profile = Object.assign({}, state.profile, { roll: me.roll, batch: me.batch });
+      state.profile = Object.assign({}, state.profile, { roll: me.roll, batch: me.batch, email: me.email || state.profile.email || '' });
       save(); render(); toast('Backup restored');
     } catch (err) { toast('That file is not a valid backup'); }
   };
@@ -1095,9 +1176,9 @@ document.addEventListener('click', e => {
     case 'theme': state.theme = el.dataset.v; save(); applyTheme(); render(); break;
     case 'setupPreset': {
       ui.setupMin = Number(el.dataset.v);
-      const nm = document.getElementById('f-name').value;
+      const nm = document.getElementById('f-name').value, em = document.getElementById('f-email').value;
       render();
-      document.getElementById('f-name').value = nm;
+      document.getElementById('f-name').value = nm; document.getElementById('f-email').value = em;
       break;
     }
     case 'finishSetup': finishSetup(); break;
@@ -1161,10 +1242,11 @@ document.addEventListener('click', e => {
     case 'export': exportBackup(); break;
     case 'reset': resetSheet(); break;
     case 'login': doLogin(); break;
+    case 'restoreEmail': restoreSheet(); break;
     case 'pickAccount': { const u = users.list.find(x => x.id === el.dataset.id); if (u) signIn(u.batch, u.roll); break; }
     case 'removeAccount': {
       const u = users.list.find(x => x.id === el.dataset.id);
-      if (u && confirm(`Remove Batch ${u.batch} · Roll ${u.roll} from this phone? All of its progress will be deleted.`)) { removeAccount(u.id); toast('Account removed'); }
+      if (u && confirm(`Remove Batch ${u.batch} · Roll ${u.roll} from this list?${u.email ? ' You can bring it back with ' + u.email + '.' : ' Signing in again with the same Batch and Roll brings it back.'}`)) { removeAccount(u.id); toast('Account removed from the list'); }
       break;
     }
     case 'logout': e.preventDefault(); signOut(); break;
@@ -1186,6 +1268,7 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', applyThe
 document.querySelectorAll('[data-icon]').forEach(el => { el.innerHTML = ic(el.dataset.icon); });
 
 render();
+hydrate();
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
