@@ -67,17 +67,103 @@ function defaultState() {
     theme: 'system',  // 'system' | 'light' | 'dark'
   };
 }
-let state = load();
+/* ---------- accounts ----------
+   Each student signs in with Batch No. + Roll No. Every account keeps its own
+   progress under its own storage key on this device. */
+const USERS_KEY = 'esTracker.users';
+const userKey = id => `esTracker.u.${id}`;
+const normNo = v => { const t = String(v || '').trim().toLowerCase().replace(/\s+/g, ''); return /^\d+$/.test(t) ? String(Number(t)) : t; };
+const accountId = (batch, roll) => `b${normNo(batch)}-r${normNo(roll)}`;
+function loadUsers() {
+  try { const u = JSON.parse(localStorage.getItem(USERS_KEY)); if (u && Array.isArray(u.list)) return u; } catch (e) { /* ignore */ }
+  return { current: null, list: [] };
+}
+function saveUsers() { try { localStorage.setItem(USERS_KEY, JSON.stringify(users)); } catch (e) { /* ignore */ } }
+let users = loadUsers();
+let state = users.current ? load() : defaultState();
 const ui = { range: { home: '7', profile: '30' }, tab: 'home', trackMat: 'rm', trackLevel: null, calY: null, calM: null, calcMin: null, read: null, setupMin: 120 };
 
 function load() {
   try {
-    const raw = localStorage.getItem(STORE_KEY);
+    const raw = users.current && localStorage.getItem(userKey(users.current));
     if (raw) return Object.assign(defaultState(), JSON.parse(raw));
   } catch (e) { /* storage unavailable */ }
   return defaultState();
 }
-function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (e) { /* ignore */ } }
+function save() {
+  if (!users.current) return;
+  try { localStorage.setItem(userKey(users.current), JSON.stringify(state)); } catch (e) { /* ignore */ }
+  const u = users.list.find(x => x.id === users.current);
+  if (u && u.name !== state.profile.name) { u.name = state.profile.name; saveUsers(); }
+}
+
+function signIn(batch, roll) {
+  batch = String(batch || '').trim(); roll = String(roll || '').trim();
+  const id = accountId(batch, roll);
+  const theme = state.theme;
+  users.current = id;
+  if (!users.list.some(u => u.id === id)) {
+    let fresh = Object.assign(defaultState(), { theme });
+    // first sign-in on a phone that used the app before accounts existed: keep that progress
+    try {
+      const legacy = localStorage.getItem(STORE_KEY);
+      if (legacy && !users.list.length) { fresh = Object.assign(defaultState(), JSON.parse(legacy)); localStorage.removeItem(STORE_KEY); }
+    } catch (e) { /* ignore */ }
+    fresh.profile = Object.assign({}, fresh.profile, { batch, roll });
+    users.list.push({ id, batch, roll, name: fresh.profile.name || '' });
+    try { localStorage.setItem(userKey(id), JSON.stringify(fresh)); } catch (e) { /* ignore */ }
+  }
+  saveUsers();
+  state = load();
+  ui.tab = 'home'; ui.read = null; ui.trackLevel = null; ui.setupMin = 120; ui.calcMin = null;
+  applyTheme(); render(); window.scrollTo(0, 0);
+  if (state.setupDone) toast(`Welcome back${state.profile.name ? ', ' + state.profile.name.split(' ')[0] : ''}!`);
+}
+function signOut() {
+  if (state.timer) stopTimer(true);
+  users.current = null; saveUsers();
+  state = Object.assign(defaultState(), { theme: state.theme });
+  ui.tab = 'home'; ui.read = null;
+  render(); window.scrollTo(0, 0);
+}
+function removeAccount(id) {
+  users.list = users.list.filter(u => u.id !== id);
+  try { localStorage.removeItem(userKey(id)); } catch (e) { /* ignore */ }
+  saveUsers(); render();
+}
+
+function viewLogin() {
+  const saved = users.list;
+  return `
+    <div class="welcome">
+      <img class="logo" src="icon.svg" alt="">
+      <h1>English Speaking</h1>
+      <p>AJ Classes · Learn &amp; Grow Together</p>
+    </div>
+    ${saved.length ? `<div class="section-label">Accounts on this phone</div>
+    <section class="list">${saved.map(u => `
+      <div class="li"><span class="chip-ic blue">${ic('user')}</span>
+        <button class="grow lbl acct" data-action="pickAccount" data-id="${esc(u.id)}"><b>${esc(u.name || 'New student')}</b><span class="small muted">Batch ${esc(u.batch)} · Roll ${esc(u.roll)}</span></button>
+        <button class="btn sm ghost danger" data-action="removeAccount" data-id="${esc(u.id)}" aria-label="Remove account">${ic('trash')}</button></div>`).join('')}
+    </section>
+    <div class="section-label">Or sign in with another account</div>` : ''}
+    <div class="card">
+      <div class="card-title"><span class="chip-ic green">${ic('user')}</span><div><h2>Sign in</h2><div class="small muted">Use your Batch No. and Roll No.</div></div></div>
+      <div class="row" style="gap:10px">
+        <div class="field grow"><label for="l-batch">Batch No.</label><input id="l-batch" placeholder="e.g. 5" autocomplete="off"></div>
+        <div class="field grow"><label for="l-roll">Roll No.</label><input id="l-roll" inputmode="numeric" placeholder="e.g. 12" autocomplete="off"></div>
+      </div>
+      <button class="btn primary lg block" data-action="login">Continue</button>
+    </div>
+    <p class="small muted" style="margin:0 6px">Each Batch + Roll keeps its own progress on this phone.</p>
+    <div style="height:12px"></div>`;
+}
+function doLogin() {
+  const batch = document.getElementById('l-batch').value.trim(), roll = document.getElementById('l-roll').value.trim();
+  if (!batch) { toast('Enter your Batch No.'); document.getElementById('l-batch').focus(); return; }
+  if (!roll) { toast('Enter your Roll No.'); document.getElementById('l-roll').focus(); return; }
+  signIn(batch, roll);
+}
 
 /* ---------- helpers ---------- */
 function pad(n) { return String(n).padStart(2, '0'); }
@@ -422,10 +508,7 @@ function viewSetup() {
     </div>
     <div class="card">
       <div class="field"><label for="f-name">Full name</label><input id="f-name" autocomplete="name" placeholder="Your name"></div>
-      <div class="row" style="gap:10px">
-        <div class="field grow"><label for="f-roll">Roll No.</label><input id="f-roll" inputmode="numeric" placeholder="e.g. 12"></div>
-        <div class="field grow"><label for="f-batch">Batch No.</label><input id="f-batch" placeholder="e.g. 5"></div>
-      </div>
+      <div class="small muted">Batch ${esc(state.profile.batch)} · Roll ${esc(state.profile.roll)} · <a href="#" data-action="logout">Not you?</a></div>
     </div>
     <div class="card">
       <div class="card-title"><span class="chip-ic blue">${ic('clock')}</span><div><h2>Daily study time</h2><div class="small muted">How much time can you give every day?</div></div></div>
@@ -822,9 +905,14 @@ function viewProfile() {
     <section class="list">
       <button class="li" data-action="export"><span class="chip-ic blue">${ic('download')}</span><span class="lbl grow">Download backup</span><span class="val">${ic('right')}</span></button>
       <label class="li" style="cursor:pointer"><span class="chip-ic blue">${ic('upload')}</span><span class="lbl grow">Restore from backup</span><span class="val">${ic('right')}</span><input type="file" id="importFile" accept="application/json" hidden></label>
+      <button class="li" data-action="logout"><span class="chip-ic amber">${ic('user')}</span><span class="lbl grow">Switch account / Sign out</span><span class="val">${ic('right')}</span></button>
       <button class="li" data-action="reset"><span class="chip-ic red">${ic('trash')}</span><span class="lbl grow" style="color:var(--danger)">Reset everything</span><span class="val">${ic('right')}</span></button>
     </section>
-    <p class="small muted" style="margin:-6px 6px 0">Your progress is saved on this device only. Download a backup before changing phones.</p>
+    <p class="small muted" style="margin:-6px 6px 0">Your progress is saved on this device only, under Batch ${esc(p.batch)} · Roll ${esc(p.roll)}. Download a backup before changing phones.</p>
+    <div class="credit">
+      <div>Powered by <b>LunAI</b></div>
+      <a href="mailto:aiagent9001@gmail.com">Contact: aiagent9001@gmail.com</a>
+    </div>
     <div style="height:10px"></div>`;
 }
 
@@ -833,9 +921,9 @@ function render() {
   const views = { home: viewHome, tracker: viewTracker, attendance: viewAttendance, guide: viewGuide, profile: viewProfile, reader: viewReader };
   if (ui.tab === 'reader' && !ui.read) ui.tab = 'home';
   if (!state.setupDone) ui.tab = 'home';
-  document.getElementById('view').innerHTML = views[ui.tab]();
+  document.getElementById('view').innerHTML = users.current ? views[ui.tab]() : viewLogin();
   const tabs = document.getElementById('tabs');
-  tabs.hidden = !state.setupDone;
+  tabs.hidden = !users.current || !state.setupDone;
   const active = ui.tab === 'reader' ? 'tracker' : ui.tab;
   tabs.querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.tab === active));
   document.body.classList.toggle('reading', ui.tab === 'reader');
@@ -903,7 +991,7 @@ function resetSheet() {
     </div>`, e => {
     if (e.target.closest('[data-sheet="go"]')) {
       if (document.getElementById('rc').value.trim().toUpperCase() !== 'RESET') { toast('Type RESET to confirm'); return; }
-      state = Object.assign(defaultState(), { theme: state.theme }); save(); closeSheet();
+      state = Object.assign(defaultState(), { theme: state.theme, profile: { name: '', roll: state.profile.roll, batch: state.profile.batch } }); save(); closeSheet();
       ui.tab = 'home'; ui.setupMin = 120; ui.calcMin = null; ui.read = null; ui.trackLevel = null;
       render(); window.scrollTo(0, 0); toast('Everything has been reset');
     }
@@ -922,7 +1010,7 @@ function finishSetup() {
       <button class="btn primary grow" data-sheet="ok">${ic('lock')} Lock &amp; start</button>
     </div>`, e => {
     if (!e.target.closest('[data-sheet="ok"]')) return;
-    state.profile = { name, roll: document.getElementById('f-roll').value.trim(), batch: document.getElementById('f-batch').value.trim() };
+    state.profile = Object.assign({}, state.profile, { name });
     state.dailyMin = v;
     state.startDate = todayKey();
     state.setupDone = true;
@@ -941,10 +1029,7 @@ function profileSheet() {
       ${state.photo ? `<button class="btn sm ghost danger" data-sheet="rmphoto">Remove</button>` : ''}
     </div>
     <div class="field mt"><label for="f-name">Full name</label><input id="f-name" value="${esc(p.name)}" autocomplete="name"></div>
-    <div class="row" style="gap:10px">
-      <div class="field grow"><label for="f-roll">Roll No.</label><input id="f-roll" value="${esc(p.roll)}" inputmode="numeric"></div>
-      <div class="field grow"><label for="f-batch">Batch No.</label><input id="f-batch" value="${esc(p.batch)}"></div>
-    </div>
+    <div class="small muted" style="margin:-4px 2px 14px">Batch ${esc(p.batch)} · Roll ${esc(p.roll)} (your sign-in, can't be changed)</div>
     <div class="row">
       <button class="btn ghost grow" data-sheet="cancel">Cancel</button>
       <button class="btn primary grow" data-sheet="save">Save</button>
@@ -958,7 +1043,7 @@ function profileSheet() {
 function saveProfile() {
   const name = document.getElementById('f-name').value.trim();
   if (!name) { toast('Please enter your name'); return; }
-  state.profile = { name, roll: document.getElementById('f-roll').value.trim(), batch: document.getElementById('f-batch').value.trim() };
+  state.profile = Object.assign({}, state.profile, { name });
   save(); closeSheet(); render(); toast('Saved');
 }
 
@@ -979,12 +1064,18 @@ function importBackup(e) {
       const data = JSON.parse(r.result);
       if (!data || typeof data !== 'object' || !data.log || !data.items) throw new Error('bad');
       if (!confirm('Restoring will replace all current progress. Continue?')) return;
+      const me = state.profile;
       state = Object.assign(defaultState(), data);
+      state.profile = Object.assign({}, state.profile, { roll: me.roll, batch: me.batch });
       save(); render(); toast('Backup restored');
     } catch (err) { toast('That file is not a valid backup'); }
   };
   r.readAsText(f);
 }
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !users.current && (e.target.id === 'l-batch' || e.target.id === 'l-roll')) doLogin();
+});
 
 document.getElementById('tabs').addEventListener('click', e => {
   const b = e.target.closest('button[data-tab]');
@@ -1004,9 +1095,9 @@ document.addEventListener('click', e => {
     case 'theme': state.theme = el.dataset.v; save(); applyTheme(); render(); break;
     case 'setupPreset': {
       ui.setupMin = Number(el.dataset.v);
-      const vals = ['f-name', 'f-roll', 'f-batch'].map(id => document.getElementById(id).value);
+      const nm = document.getElementById('f-name').value;
       render();
-      ['f-name', 'f-roll', 'f-batch'].forEach((id, i) => { document.getElementById(id).value = vals[i]; });
+      document.getElementById('f-name').value = nm;
       break;
     }
     case 'finishSetup': finishSetup(); break;
@@ -1069,6 +1160,14 @@ document.addEventListener('click', e => {
     case 'saveProfile': saveProfile(); break;
     case 'export': exportBackup(); break;
     case 'reset': resetSheet(); break;
+    case 'login': doLogin(); break;
+    case 'pickAccount': { const u = users.list.find(x => x.id === el.dataset.id); if (u) signIn(u.batch, u.roll); break; }
+    case 'removeAccount': {
+      const u = users.list.find(x => x.id === el.dataset.id);
+      if (u && confirm(`Remove Batch ${u.batch} · Roll ${u.roll} from this phone? All of its progress will be deleted.`)) { removeAccount(u.id); toast('Account removed'); }
+      break;
+    }
+    case 'logout': e.preventDefault(); signOut(); break;
   }
 });
 

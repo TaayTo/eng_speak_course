@@ -11,6 +11,7 @@ A mobile-first study tracker for the AJ Classes spoken-English course. Students 
 - **Guide:** a time calculator (days = 100 hrs ÷ daily time) and study tips.
 - **Profile:** a progress dashboard with stats, a study-history line chart, level progress, a profile photo and a System / Light / Dark switch.
 - **Locked daily time:** chosen once at setup. Changing it needs a full reset.
+- **Accounts:** students sign in with Batch No. + Roll No. Each account keeps its own progress on the device, and several students can share one phone.
 - **Offline PWA:** data stays on the device (localStorage), with JSON backup and restore.
 
 ## Course model

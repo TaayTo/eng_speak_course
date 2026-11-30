@@ -499,3 +499,11 @@ label.p-avatar img { position: absolute; inset: 0; }
   border: 2px solid var(--card);
 }
 .p-avatar .cam svg.i { width: 13px; height: 13px; stroke-width: 2.4; }
+
+/* account picker */
+.acct { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; background: none; border: 0; padding: 0; text-align: left; color: inherit; cursor: pointer; }
+
+/* credit */
+.credit { text-align: center; margin: 26px 0 6px; font-size: 13px; color: var(--muted); display: grid; gap: 4px; }
+.credit b { color: var(--text); }
+.credit a { color: var(--muted); text-decoration: underline; text-underline-offset: 2px; }
