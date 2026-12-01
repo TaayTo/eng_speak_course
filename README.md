@@ -12,7 +12,8 @@ A mobile-first study tracker for the AJ Classes spoken-English course. Students 
 - **Profile:** a progress dashboard with stats, a study-history line chart, level progress, a profile photo and a System / Light / Dark switch.
 - **Locked daily time:** chosen once at setup. Changing it needs a full reset.
 - **Accounts:** students sign in with Batch No. + Roll No. Each account keeps its own progress on the device, and several students can share one phone. A recovery email brings a removed account back, and progress is kept in both localStorage and IndexedDB so it survives if one is cleared.
-- **Offline PWA:** data stays on the device (localStorage), with JSON backup and restore.
+- **Online backup (Supabase):** progress is copied to the cloud. A student can restore it on any phone or browser with their recovery email. Signing in with a Batch + Roll that already has saved progress asks for that email.
+- **Offline first:** the app keeps working without internet (localStorage + IndexedDB) and syncs when back online. JSON backup and restore are still there.
 
 ## Course model
 

@@ -140,15 +140,128 @@ function load() {
 }
 function save() {
   if (!users.current) return;
+  state.updatedAt = new Date().toISOString();
   store(userKey(users.current), JSON.stringify(state));
+  scheduleSync();
   const u = users.list.find(x => x.id === users.current);
   const email = (state.profile.email || '').toLowerCase();
   if (u && (u.name !== state.profile.name || (u.email || '') !== email)) { u.name = state.profile.name; u.email = email; saveUsers(); }
 }
 
-function signIn(batch, roll) {
+/* ---------- cloud (Supabase) ----------
+   Progress is copied to the cloud so a student can get it back on any phone or
+   browser with their recovery email. The table is closed; the app talks to it
+   only through the es_* functions, and each account has a secret key that only
+   its own devices hold. */
+const CLOUD_URL = 'https://bixwayivgijqtsgwfpzp.supabase.co/rest/v1/rpc/';
+const CLOUD_KEY = 'sb_publishable_aTbuMACGdVjT7IlhOtMSew_GzdZr9sE';
+async function cloud(fn, body) {
+  const r = await fetch(CLOUD_URL + fn, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', apikey: CLOUD_KEY },
+    body: JSON.stringify(body),
+  });
+  if (!r.ok) throw new Error(`cloud ${fn} ${r.status}`);
+  return r.json();
+}
+const acctOf = id => users.list.find(u => u.id === id);
+let syncT = null;
+function scheduleSync() { clearTimeout(syncT); syncT = setTimeout(syncNow, 1500); }
+async function syncNow() {
+  const id = users.current, u = acctOf(id);
+  if (!u || u.conflict || !state.setupDone) return;
+  try {
+    if (!u.secret) {
+      const reg = await cloud('es_register', { p_id: id, p_batch: u.batch, p_roll: u.roll });
+      if (reg.status !== 'new') { u.conflict = true; saveUsers(); render(); return; }
+      u.secret = reg.secret; saveUsers();
+    }
+    if (users.current !== id) return;
+    const res = await cloud('es_save', { p_id: id, p_secret: u.secret, p_email: state.profile.email || '', p_name: state.profile.name || '', p_data: state });
+    u.cloud = res.status; if (res.status === 'ok') u.syncedAt = new Date().toISOString();
+    saveUsers();
+    if (res.status === 'email_taken' && !ui.warnedEmail) { ui.warnedEmail = true; toast('This email is used by another account. Change it in Profile.'); }
+    if (ui.tab === 'profile') { const y = window.scrollY; render(); window.scrollTo(0, y); }
+  } catch (e) { /* offline: try again on the next save or when back online */ }
+}
+// on open: if another device saved newer progress, take it
+async function pullNow() {
+  const id = users.current, u = acctOf(id);
+  if (!u || !u.secret) { if (u && state.setupDone) scheduleSync(); return; }
+  try {
+    const res = await cloud('es_pull', { p_id: id, p_secret: u.secret });
+    if (users.current !== id) return;
+    if (!res) { delete u.secret; saveUsers(); scheduleSync(); return; }
+    const remote = res.data;
+    if (remote && remote.setupDone && (remote.updatedAt || '') > (state.updatedAt || '')) {
+      const timer = state.timer;
+      state = Object.assign(defaultState(), remote);
+      if (timer && !state.timer) state.timer = timer;
+      store(userKey(id), JSON.stringify(state));
+      applyTheme(); const y = window.scrollY; render(); window.scrollTo(0, y);
+    } else if ((state.updatedAt || '') > ((remote && remote.updatedAt) || '')) scheduleSync();
+  } catch (e) { /* offline */ }
+}
+window.addEventListener('online', () => { pullNow(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') pullNow(); });
+
+// bring an account from the cloud into this browser
+function adoptCloud(acc) {
+  const data = Object.assign(defaultState(), acc.data || {});
+  data.profile = Object.assign({}, data.profile, { batch: acc.batch, roll: acc.roll });
+  let u = acctOf(acc.id);
+  if (!u) { u = { id: acc.id, batch: acc.batch, roll: acc.roll }; users.list.push(u); }
+  Object.assign(u, { name: data.profile.name || acc.name || '', email: (data.profile.email || '').toLowerCase(), secret: acc.secret });
+  delete u.conflict; delete u.hidden;
+  store(userKey(acc.id), JSON.stringify(data));
+  saveUsers();
+}
+function enterAccount(id) {
+  users.current = id;
+  const u = acctOf(id); if (u) delete u.hidden;
+  saveUsers();
+  state = load();
+  ui.tab = 'home'; ui.read = null; ui.trackLevel = null; ui.setupMin = 120; ui.calcMin = null;
+  applyTheme(); render(); window.scrollTo(0, 0);
+  if (state.setupDone) toast(`Welcome back${state.profile.name ? ', ' + state.profile.name.split(' ')[0] : ''}!`);
+  pullNow();
+}
+async function restoreByEmail(em, expectId) {
+  let acc = null;
+  try { acc = await cloud('es_restore', { p_email: em }); }
+  catch (e) { toast('No internet. Connect and try again.'); return false; }
+  if (!acc || (expectId && acc.id !== expectId)) { toast(expectId ? 'That email does not match this Batch and Roll' : 'No account found with this email'); return false; }
+  adoptCloud(acc); enterAccount(acc.id);
+  return true;
+}
+function claimSheet(batch, roll, id) {
+  openSheet(`
+    <h3>Welcome back</h3>
+    <div class="small muted">Batch ${esc(batch)} · Roll ${esc(roll)} already has saved progress. Enter its recovery email to bring it to this phone.</div>
+    <div class="field mt"><label for="c-email">Recovery email</label><input id="c-email" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com"></div>
+    <div class="row">
+      <button class="btn ghost grow" data-sheet="cancel">Cancel</button>
+      <button class="btn primary grow" data-sheet="go">Restore</button>
+    </div>`, async e => {
+    if (!e.target.closest('[data-sheet="go"]')) return;
+    const em = document.getElementById('c-email').value.trim().toLowerCase();
+    if (!validEmail(em)) { toast('Enter a valid email'); return; }
+    if (await restoreByEmail(em, id)) closeSheet();
+  });
+  setTimeout(() => document.getElementById('c-email')?.focus(), 50);
+}
+
+async function signIn(batch, roll) {
   batch = String(batch || '').trim(); roll = String(roll || '').trim();
   const id = accountId(batch, roll);
+  if (acctOf(id)) return enterAccount(id);
+  // new on this browser: ask the cloud whether this Batch + Roll is already taken
+  let secret = null;
+  try {
+    const reg = await cloud('es_register', { p_id: id, p_batch: batch, p_roll: roll });
+    if (reg.status === 'exists') return claimSheet(batch, roll, id);
+    secret = reg.secret;
+  } catch (e) { /* offline: create it here, it syncs later */ }
   const theme = state.theme;
   users.current = id;
   if (!users.list.some(u => u.id === id)) {
@@ -159,16 +272,12 @@ function signIn(batch, roll) {
       if (legacy && !users.list.length) { fresh = Object.assign(defaultState(), JSON.parse(legacy)); unstore(STORE_KEY); }
     } catch (e) { /* ignore */ }
     fresh.profile = Object.assign({}, fresh.profile, { batch, roll });
-    users.list.push({ id, batch, roll, name: fresh.profile.name || '', email: '' });
+    const acct = { id, batch, roll, name: fresh.profile.name || '', email: '' };
+    if (secret) acct.secret = secret;
+    users.list.push(acct);
     store(userKey(id), JSON.stringify(fresh));
   }
-  const acct = users.list.find(u => u.id === id);
-  if (acct) delete acct.hidden;
-  saveUsers();
-  state = load();
-  ui.tab = 'home'; ui.read = null; ui.trackLevel = null; ui.setupMin = 120; ui.calcMin = null;
-  applyTheme(); render(); window.scrollTo(0, 0);
-  if (state.setupDone) toast(`Welcome back${state.profile.name ? ', ' + state.profile.name.split(' ')[0] : ''}!`);
+  enterAccount(id);
 }
 function signOut() {
   if (state.timer) stopTimer(true);
@@ -185,18 +294,18 @@ function removeAccount(id) {
 function restoreSheet() {
   openSheet(`
     <h3>Restore with email</h3>
-    <div class="small muted">Enter the recovery email you added to your account.</div>
+    <div class="small muted">Enter the recovery email you added to your account. Works on any phone or browser.</div>
     <div class="field mt"><label for="r-email">Email</label><input id="r-email" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com"></div>
     <div class="row">
       <button class="btn ghost grow" data-sheet="cancel">Cancel</button>
       <button class="btn primary grow" data-sheet="go">Restore</button>
-    </div>`, e => {
+    </div>`, async e => {
     if (!e.target.closest('[data-sheet="go"]')) return;
     const em = document.getElementById('r-email').value.trim().toLowerCase();
     if (!validEmail(em)) { toast('Enter a valid email'); return; }
-    const u = users.list.find(x => (x.email || '') === em);
-    if (!u) { toast('No account with this email in this browser'); return; }
-    closeSheet(); signIn(u.batch, u.roll);
+    const u = users.list.find(x => (x.email || '') === em && !x.conflict);
+    if (u) { closeSheet(); enterAccount(u.id); return; }
+    if (await restoreByEmail(em)) closeSheet();
   });
   setTimeout(() => document.getElementById('r-email')?.focus(), 50);
 }
@@ -977,10 +1086,18 @@ function viewProfile() {
       <button class="li" data-action="export"><span class="chip-ic blue">${ic('download')}</span><span class="lbl grow">Download backup</span><span class="val">${ic('right')}</span></button>
       <label class="li" style="cursor:pointer"><span class="chip-ic blue">${ic('upload')}</span><span class="lbl grow">Restore from backup</span><span class="val">${ic('right')}</span><input type="file" id="importFile" accept="application/json" hidden></label>
       <button class="li" data-action="editProfile"><span class="chip-ic ${p.email ? 'green' : 'red'}">${ic('user')}</span><span class="lbl grow">Recovery email</span><span class="val">${p.email ? esc(p.email) : '<b style="color:var(--danger)">Add now</b>'} ${ic('right')}</span></button>
+      ${(() => {
+        const u = acctOf(users.current) || {};
+        const [cls, txt] = u.conflict ? ['red', 'Batch &amp; Roll used by another account']
+          : u.cloud === 'email_taken' ? ['red', 'Email used by another account']
+          : u.syncedAt ? ['green', `Saved ${fmtDate(new Date(u.syncedAt))}`]
+          : ['amber', 'Waiting for internet'];
+        return `<button class="li" data-action="syncNow"><span class="chip-ic ${cls}">${ic('upload')}</span><span class="lbl grow">Online backup</span><span class="val">${txt}</span></button>`;
+      })()}
       <button class="li" data-action="logout"><span class="chip-ic amber">${ic('user')}</span><span class="lbl grow">Switch account / Sign out</span><span class="val">${ic('right')}</span></button>
       <button class="li" data-action="reset"><span class="chip-ic red">${ic('trash')}</span><span class="lbl grow" style="color:var(--danger)">Reset everything</span><span class="val">${ic('right')}</span></button>
     </section>
-    <p class="small muted" style="margin:-6px 6px 0">Your progress is saved on this device only, under Batch ${esc(p.batch)} · Roll ${esc(p.roll)}. Download a backup before changing phones.</p>
+    <p class="small muted" style="margin:-6px 6px 0">Your progress is saved on this device under Batch ${esc(p.batch)} · Roll ${esc(p.roll)}. With a recovery email it is also saved online, so you can restore it on any phone.</p>
     <div class="credit">
       <div>Powered by <b>LunAI</b></div>
       <a href="mailto:aiagent9001@gmail.com">Contact: aiagent9001@gmail.com</a>
@@ -1243,7 +1360,8 @@ document.addEventListener('click', e => {
     case 'reset': resetSheet(); break;
     case 'login': doLogin(); break;
     case 'restoreEmail': restoreSheet(); break;
-    case 'pickAccount': { const u = users.list.find(x => x.id === el.dataset.id); if (u) signIn(u.batch, u.roll); break; }
+    case 'syncNow': { const u = acctOf(users.current); if (u && u.conflict) { claimSheet(u.batch, u.roll, u.id); } else { syncNow(); toast('Saving online…'); } break; }
+    case 'pickAccount': enterAccount(el.dataset.id); break;
     case 'removeAccount': {
       const u = users.list.find(x => x.id === el.dataset.id);
       if (u && confirm(`Remove Batch ${u.batch} · Roll ${u.roll} from this list?${u.email ? ' You can bring it back with ' + u.email + '.' : ' Signing in again with the same Batch and Roll brings it back.'}`)) { removeAccount(u.id); toast('Account removed from the list'); }
@@ -1268,7 +1386,7 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', applyThe
 document.querySelectorAll('[data-icon]').forEach(el => { el.innerHTML = ic(el.dataset.icon); });
 
 render();
-hydrate();
+hydrate().then(() => pullNow());
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   navigator.serviceWorker.register('sw.js').catch(() => {});

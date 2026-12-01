@@ -1,4 +1,4 @@
-const CACHE = 'es-tracker-v8';
+const CACHE = 'es-tracker-v9';
 const ASSETS = ['./', './index.html', './style.css', './content.js', './app.js', './manifest.json', './icon.svg'];
 
 self.addEventListener('install', e => {
