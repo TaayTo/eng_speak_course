@@ -17,6 +17,6 @@
    Supabase → SQL Editor. See SUPABASE_SETUP.md for the steps.
    ============================================================ */
 window.ES_CONFIG = {
-  supabaseUrl: 'https://bixwayivgijqtsgwfpzp.supabase.co',
-  supabaseKey: 'sb_publishable_aTbuMACGdVjT7IlhOtMSew_GzdZr9sE',
+  supabaseUrl: 'https://uhjphsdnvkfwtlmsrocp.supabase.co',
+  supabaseKey: 'sb_publishable_wHgzTmTDm2T2CKWDf5WSsg_k0eC24jH', // paste the PUBLISHABLE key here (sb_publishable_...), never sb_secret_
 };
