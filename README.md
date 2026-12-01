@@ -30,6 +30,7 @@ Capacitor is planned for the Android APK.
 app/
   index.html     app shell
   style.css      design tokens (brand #A7F542, buttons #F7AF2F), light + dark
+  config.js      Supabase URL + publishable key (edit here)
   app.js         all logic and views
   content.js     course content (Level 1 reading stories)
   sw.js          offline cache
@@ -51,3 +52,5 @@ Then open http://localhost:3010.
 2. Raise `LEVELS_AVAILABLE` in `app/app.js`.
 
 The level unlocks for students who have finished the previous level.
+
+Supabase setup: see [SUPABASE_SETUP.md](SUPABASE_SETUP.md).

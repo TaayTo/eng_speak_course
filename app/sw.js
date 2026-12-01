@@ -1,5 +1,5 @@
-const CACHE = 'es-tracker-v9';
-const ASSETS = ['./', './index.html', './style.css', './content.js', './app.js', './manifest.json', './icon.svg'];
+const CACHE = 'es-tracker-v10';
+const ASSETS = ['./', './index.html', './style.css', './config.js', './content.js', './app.js', './manifest.json', './icon.svg'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));

@@ -153,9 +153,13 @@ function save() {
    browser with their recovery email. The table is closed; the app talks to it
    only through the es_* functions, and each account has a secret key that only
    its own devices hold. */
-const CLOUD_URL = 'https://bixwayivgijqtsgwfpzp.supabase.co/rest/v1/rpc/';
-const CLOUD_KEY = 'sb_publishable_aTbuMACGdVjT7IlhOtMSew_GzdZr9sE';
+// Supabase details live in config.js
+const CFG = window.ES_CONFIG || {};
+const CLOUD_URL = (CFG.supabaseUrl || '').trim().replace(/\/+$/, '') + '/rest/v1/rpc/';
+const CLOUD_KEY = (CFG.supabaseKey || '').trim();
+const CLOUD_ON = !!(CFG.supabaseUrl && CLOUD_KEY);
 async function cloud(fn, body) {
+  if (!CLOUD_ON) throw new Error('cloud off');
   const r = await fetch(CLOUD_URL + fn, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', apikey: CLOUD_KEY },
@@ -1090,6 +1094,7 @@ function viewProfile() {
         const u = acctOf(users.current) || {};
         const [cls, txt] = u.conflict ? ['red', 'Batch &amp; Roll used by another account']
           : u.cloud === 'email_taken' ? ['red', 'Email used by another account']
+          : !CLOUD_ON ? ['amber', 'Off (this device only)']
           : u.syncedAt ? ['green', `Saved ${fmtDate(new Date(u.syncedAt))}`]
           : ['amber', 'Waiting for internet'];
         return `<button class="li" data-action="syncNow"><span class="chip-ic ${cls}">${ic('upload')}</span><span class="lbl grow">Online backup</span><span class="val">${txt}</span></button>`;
