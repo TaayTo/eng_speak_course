@@ -44,6 +44,12 @@ const ICONS = {
   flame: '<path d="M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2 1-3.5 2-4.5 0 2 1 3 2 3 0-3-1-5.5 1-8.5z"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
   camera: '<path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.6l1.4-2h5l1.4 2h1.6A2.5 2.5 0 0 1 20 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5z"/><circle cx="12" cy="12.5" r="3.5"/>',
+  pause: '<rect x="6.5" y="5" width="3.8" height="14" rx="1.2" fill="currentColor" stroke="none"/><rect x="13.7" y="5" width="3.8" height="14" rx="1.2" fill="currentColor" stroke="none"/>',
+  back: '<path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4.5h4.5"/>',
+  fwd: '<path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 4v4.5h-4.5"/>',
+  repeat: '<path d="M17 2.5 20.5 6 17 9.5"/><path d="M3.5 11V9.5A3.5 3.5 0 0 1 7 6h13.5"/><path d="M7 21.5 3.5 18 7 14.5"/><path d="M20.5 13v1.5A3.5 3.5 0 0 1 17 18H3.5"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>',
+  wa: '<path d="M12 3a9 9 0 0 0-7.8 13.5L3 21l4.6-1.2A9 9 0 1 0 12 3Z"/><path d="M8.8 8.3c.2-.5.5-.5.8-.5h.5c.2 0 .4.1.5.4l.7 1.6c.1.2 0 .5-.1.6l-.5.6c-.1.1-.2.3 0 .5.6 1 1.4 1.8 2.4 2.3.2.1.4.1.5-.1l.6-.7c.1-.2.4-.2.6-.1l1.6.8c.2.1.3.3.3.5 0 .9-.7 1.7-1.6 1.8-1 .1-2.6-.3-4.3-1.9-1.6-1.5-2.3-3.1-2.3-4.1 0-.7.2-1.2.4-1.6Z" fill="currentColor" stroke="none"/>',
   sparkle: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/>',
 };
 const ic = (name, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ''}</svg>`;
@@ -735,7 +741,7 @@ function viewHome() {
       <div class="bar"><i data-livebar="${m.id}" style="width:${pct}%;background:var(--${m.id})"></i></div>
       <div class="task-actions">
         ${readable
-          ? `<button class="btn fill ${m.id} grow" data-action="openReader" data-mat="${m.id}" data-l="${n.L}" data-d="${n.D}">${ic('book')} Read Day ${pad(n.D)}</button>`
+          ? `<button class="btn fill ${m.id} grow" data-action="openReader" data-mat="${m.id}" data-l="${n.L}" data-d="${n.D}">${ic(m.id === 'lm' ? 'headphones' : 'book')} ${m.id === 'lm' ? 'Listen' : 'Read'} Day ${pad(n.D)}</button>`
           : running
             ? `<button class="btn fill ${m.id} grow" data-action="stop">${ic('stop')} Stop</button>`
             : `<button class="btn fill ${m.id} grow" data-action="start" data-mat="${m.id}">${ic('play')} Start timer</button>`}
@@ -825,7 +831,7 @@ function viewTracker() {
     return `<div class="day ${c === ITEMS ? 'complete' : ''}">
       <div class="day-top"><b>Day ${pad(d)}</b><span class="cnt">${c === ITEMS ? 'Complete ✓' : `${c}/10`}</span>
         <span class="grow"></span>
-        ${has ? `<button class="btn sm soft-${mat.id}" data-action="openReader" data-mat="${mat.id}" data-l="${L}" data-d="${d}">${ic('book')} Read</button>` : ''}</div>
+        ${has ? `<button class="btn sm soft-${mat.id}" data-action="openReader" data-mat="${mat.id}" data-l="${L}" data-d="${d}">${ic(mat.id === 'lm' ? 'headphones' : 'book')} ${mat.id === 'lm' ? 'Listen' : 'Read'}</button>` : ''}</div>
       <div class="dots">${dots}</div></div>`;
   }).join('');
 
@@ -852,6 +858,7 @@ function viewReader() {
   const { mat, L, D } = ui.read;
   const m = matById(mat);
   const c = getContent(mat, L, D);
+  if (c && c.yt) return viewListen(m, c, L, D);
   const cnt = countDay(mat, L, D);
   const nx = nextInDay(mat, L, D);
   const running = state.timer && state.timer.mat === mat;
@@ -885,9 +892,220 @@ function viewReader() {
                   : `<button class="btn sm ghost" data-action="start" data-mat="${mat}">${ic('play')} Start timer</button>`}</div>
       <div class="dots mt">${dots}</div>
       ${nx ? `<button class="btn fill ${mat} lg block mt" data-action="readDone">${ic('check')} I've read it once · #${pad(nx)}</button>`
-           : `<div class="complete-box mt">Day ${pad(D)} complete. All 10 reads done!</div>`}
+           : `<div class="complete-box mt">Day ${pad(D)} complete. All 10 reads done!</div>
+              <button class="btn wa lg block mt" data-action="shareDay">${ic('wa')} Share on WhatsApp status</button>`}
     </div>`;
 }
+/* ---------- listening player ----------
+   Each day is practised 10 times: rounds 1-4 Listening, 5-8 Imitation,
+   9-10 Shadowing. The YouTube player lives in #ytWrap, outside #view, so
+   re-rendering the page never reloads the video; it is placed over #ytSlot. */
+const STAGES = [
+  { id: 'listen', name: 'Listening', from: 1, to: 4, icon: 'headphones',
+    tip: 'Just listen carefully. Don\'t speak. Try to catch every word and the way it is said.' },
+  { id: 'imitate', name: 'Imitation', from: 5, to: 8, icon: 'repeat',
+    tip: 'Listen to a few words, pause, say them out loud yourself, then resume. Turn on Auto-pause to stop after every few seconds.' },
+  { id: 'shadow', name: 'Shadowing', from: 9, to: 10, icon: 'mic',
+    tip: 'Speak along with the speaker at the same time, copying the speed, stress and tone. Don\'t pause.' },
+];
+const stageOf = i => STAGES.find(s => i >= s.from && i <= s.to) || STAGES[0];
+const yt = { player: null, ready: false, apiP: null, vid: null, autoT: null, segStart: 0, tick: null };
+if (!('autoPause' in ui)) ui.autoPause = 0;
+
+function viewListen(m, c, L, D) {
+  const mat = m.id;
+  const cnt = countDay(mat, L, D), nx = nextInDay(mat, L, D);
+  const running = state.timer && state.timer.mat === mat;
+  const st = stageOf(nx || ITEMS);
+  const dots = STAGES.map(sg => `<div class="stage-dots"><div class="stage-lbl ${nx && st.id === sg.id ? 'on' : ''}">${ic(sg.icon)} ${sg.name} <span class="muted">${sg.to - sg.from + 1}×</span></div><div class="dots">${
+    Array.from({ length: sg.to - sg.from + 1 }, (_, j) => {
+      const it = sg.from + j, on = isDone(mat, L, D, it);
+      return `<button class="dot ${mat} ${on ? 'on' : ''} ${it === nx ? 'next' : ''}" data-action="rtick" data-i="${it}" aria-pressed="${on}" aria-label="${sg.name} round ${it}">${pad(it)}</button>`;
+    }).join('')}</div></div>`).join('');
+  const hasPrev = D > 1 || L > 1;
+  const hasNext = !!getContent(mat, D < DAYS ? L : L + 1, D < DAYS ? D + 1 : 1);
+  const speeds = [0.75, 1, 1.25];
+  const rate = ui.ytRate || 1;
+  return `
+    <div class="reader-bar">
+      <button class="btn icon ghost" data-action="closeReader" aria-label="Back">${ic('left')}</button>
+      <div class="title">Level ${L} · Day ${pad(D)}</div>
+      <span class="small muted row" style="gap:5px;min-width:64px;justify-content:flex-end">${ic('clock')} <span ${running ? 'data-liveclock' : ''}>${running ? fmtClock(Date.now() - state.timer.start) : 'Paused'}</span></span>
+    </div>
+    <div id="ytSlot" class="yt-slot" aria-hidden="true"></div>
+    <section class="card yt-ctrl">
+      <input type="range" id="ytSeek" class="yt-seek" min="0" max="1000" value="0" aria-label="Video position">
+      <div class="row between small muted"><span id="ytCur">0:00</span><span id="ytDur">0:00</span></div>
+      <div class="yt-btns">
+        <button class="btn icon ghost" data-action="ytSkip" data-v="-5" aria-label="Back 5 seconds">${ic('back')}<small>5</small></button>
+        <button class="btn icon ghost" data-action="ytRepeat" aria-label="Repeat the last part">${ic('repeat')}</button>
+        <button class="btn icon fill lm yt-play" data-action="ytToggle" aria-label="Play or pause" id="ytPlayBtn">${ic('play')}</button>
+        <button class="btn icon ghost" data-action="ytSkip" data-v="5" aria-label="Forward 5 seconds">${ic('fwd')}<small>5</small></button>
+        <div class="seg yt-speed" role="group" aria-label="Speed">${speeds.map(v => `<button class="${rate === v ? 'on' : ''}" data-action="ytRate" data-v="${v}">${v}×</button>`).join('')}</div>
+      </div>
+      ${st.id === 'imitate' ? `<div class="row yt-auto"><span class="small grow"><b>Auto-pause</b> after every</span>
+        <div class="seg">${[0, 3, 5, 8].map(v => `<button class="${ui.autoPause === v ? 'on' : ''}" data-action="ytAuto" data-v="${v}">${v ? v + 's' : 'Off'}</button>`).join('')}</div></div>` : ''}
+    </section>
+    ${nx ? `<section class="card stage-card ${st.id}">
+      <div class="row" style="gap:10px"><span class="chip-ic lm">${ic(st.icon)}</span>
+        <div class="grow"><b>Round ${nx} of 10 · ${st.name}</b><div class="small muted">${st.name} ${nx - st.from + 1} of ${st.to - st.from + 1}</div></div></div>
+      <p class="small" style="margin:10px 0 0">${st.tip}</p>
+    </section>` : ''}
+    <div class="row" style="margin-bottom:14px">
+      <button class="btn ghost grow" data-action="readNav" data-v="-1" ${hasPrev ? '' : 'disabled'}>${ic('left')} Previous day</button>
+      <button class="btn ghost grow" data-action="readNav" data-v="1" ${hasNext ? '' : 'disabled'}>Next day ${ic('right')}</button>
+    </div>
+    <div class="read-dock flat">
+      <div class="row between small"><b>Done ${cnt} of 10 times</b>
+        ${running ? `<button class="btn sm ghost" data-action="stopStay">${ic('stop')} Pause timer</button>`
+                  : `<button class="btn sm ghost" data-action="start" data-mat="${mat}">${ic('play')} Start timer</button>`}</div>
+      <div class="mt">${dots}</div>
+      ${nx ? `<button class="btn fill ${mat} lg block mt" data-action="readDone">${ic('check')} ${st.name} done · #${pad(nx)}</button>`
+           : `<div class="complete-box mt">Day ${pad(D)} complete. All 10 rounds done!</div>
+              <button class="btn wa lg block mt" data-action="shareDay">${ic('wa')} Share on WhatsApp status</button>`}
+    </div>`;
+}
+
+function ytApi() {
+  if (window.YT && window.YT.Player) return Promise.resolve();
+  if (!yt.apiP) yt.apiP = new Promise(res => {
+    const prev = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => { if (prev) prev(); res(); };
+    const sc = document.createElement('script');
+    sc.src = 'https://www.youtube.com/iframe_api';
+    sc.onerror = () => { yt.apiP = null; toast('Video could not load. Check your internet.'); };
+    document.head.appendChild(sc);
+  });
+  return yt.apiP;
+}
+const fmtT = t => { t = Math.max(0, Math.floor(t || 0)); return `${Math.floor(t / 60)}:${pad(t % 60)}`; };
+function ytPlaying() { return yt.ready && yt.player.getPlayerState && yt.player.getPlayerState() === 1; }
+function ytUi() {
+  const b = document.getElementById('ytPlayBtn');
+  if (b) b.innerHTML = ic(ytPlaying() ? 'pause' : 'play');
+  if (!yt.ready) return;
+  const cur = yt.player.getCurrentTime() || 0, dur = yt.player.getDuration() || 0;
+  const sk = document.getElementById('ytSeek');
+  if (sk && !sk.matches(':active')) sk.value = dur ? Math.round(cur / dur * 1000) : 0;
+  const c = document.getElementById('ytCur'), d = document.getElementById('ytDur');
+  if (c) c.textContent = fmtT(cur); if (d) d.textContent = fmtT(dur);
+}
+function ytPlace() {
+  const wrap = document.getElementById('ytWrap'), slot = document.getElementById('ytSlot');
+  if (!wrap) return;
+  if (!slot) { wrap.hidden = true; return; }
+  const r = slot.getBoundingClientRect();
+  Object.assign(wrap.style, { top: `${r.top + window.scrollY}px`, left: `${r.left + window.scrollX}px`, width: `${r.width}px`, height: `${r.height}px` });
+  wrap.hidden = false;
+}
+function ytAutoClear() { clearTimeout(yt.autoT); yt.autoT = null; }
+function ytAutoArm() {
+  ytAutoClear();
+  const n = ui.autoPause, st = ui.read && stageOf(nextInDay(ui.read.mat, ui.read.L, ui.read.D) || ITEMS);
+  if (!n || !st || st.id !== 'imitate') return;
+  yt.autoT = setTimeout(() => { if (ytPlaying()) { yt.player.pauseVideo(); toast('Now say it out loud, then press play'); } }, n * 1000 / (ui.ytRate || 1));
+}
+function ytOnState(e) {
+  if (e.data === 1) {
+    if (yt.player.getPlaybackRate() !== (ui.ytRate || 1)) yt.player.setPlaybackRate(ui.ytRate || 1);
+    yt.segStart = yt.player.getCurrentTime(); ytAutoArm();
+  }
+  else ytAutoClear();
+  if (e.data === 0 && ui.read) {
+    // finished the video: count this round
+    const { mat, L, D } = ui.read, i = nextInDay(mat, L, D);
+    if (i) {
+      state.items[itemKey(mat, L, D, i)] = true; save();
+      const nxt = nextInDay(mat, L, D);
+      const y = window.scrollY; render(); window.scrollTo(0, y);
+      toast(nxt ? `Round ${i} done. Next: ${stageOf(nxt).name} (#${pad(nxt)})` : `Day ${pad(D)} complete. Great work!`);
+      if (!nxt) dayDoneSheet(mat, L, D);
+      yt.player.seekTo(0, true); yt.player.pauseVideo();
+    }
+  }
+  ytUi();
+}
+// keep the player in step with the page after every render
+function syncYt() {
+  const c = ui.tab === 'reader' && ui.read && getContent(ui.read.mat, ui.read.L, ui.read.D);
+  const wrap = document.getElementById('ytWrap');
+  if (!c || !c.yt) {
+    if (wrap) wrap.hidden = true;
+    if (yt.ready && ytPlaying()) yt.player.pauseVideo();
+    clearInterval(yt.tick); yt.tick = null; ytAutoClear();
+    return;
+  }
+  ytPlace();
+  if (!yt.tick) yt.tick = setInterval(() => { ytUi(); ytPlace(); }, 300);
+  const seek = document.getElementById('ytSeek');
+  if (seek) seek.addEventListener('input', () => {
+    if (!yt.ready) return;
+    const dur = yt.player.getDuration() || 0;
+    yt.player.seekTo(dur * seek.value / 1000, true); yt.segStart = dur * seek.value / 1000;
+  });
+  if (yt.vid === c.yt) { ytUi(); return; }
+  yt.vid = c.yt;
+  ytApi().then(() => {
+    if (yt.vid !== c.yt) return;
+    if (yt.player && yt.ready) { yt.player.cueVideoById(c.yt); yt.player.setPlaybackRate(ui.ytRate || 1); return; }
+    if (yt.player) return;
+    yt.player = new YT.Player('ytPlayer', {
+      videoId: c.yt,
+      host: 'https://www.youtube-nocookie.com',
+      playerVars: { playsinline: 1, rel: 0, modestbranding: 1, controls: 1, fs: 1 },
+      events: {
+        onReady: () => { yt.ready = true; yt.player.setPlaybackRate(ui.ytRate || 1); if (yt.vid !== c.yt) yt.player.cueVideoById(yt.vid); ytUi(); },
+        onStateChange: ytOnState,
+      },
+    });
+  });
+}
+window.addEventListener('resize', () => { if (ui.tab === 'reader') ytPlace(); });
+
+/* ---------- share a finished day on WhatsApp ----------
+   Picture for each day: app/share/<material>-day-01.jpg ... -day-10.jpg
+   (e.g. share/listening-day-03.jpg). If the picture is missing, only the
+   text and the app link are shared. */
+const shareImg = (mat, D) => `share/${matById(mat).name.toLowerCase()}-day-${pad(D)}.jpg`;
+function shareText(mat, L, D) {
+  const m = matById(mat);
+  return `✅ ${m.full} · Level ${L} · Day ${pad(D)} complete!\nAJ Classes English Speaking practice.\nJoin me: ${location.origin}/`;
+}
+async function shareDay(mat, L, D) {
+  const text = shareText(mat, L, D);
+  let file = null;
+  try {
+    const r = await fetch(shareImg(mat, D));
+    if (r.ok && (r.headers.get('content-type') || '').startsWith('image/')) {
+      const b = await r.blob();
+      file = new File([b], `day-${pad(D)}-complete.jpg`, { type: b.type || 'image/jpeg' });
+    }
+  } catch (e) { /* offline: share text only */ }
+  try {
+    if (file && navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], text }); return; }
+    if (!file && navigator.share) { await navigator.share({ text }); return; }
+  } catch (e) { if (e && e.name === 'AbortError') return; }
+  // no share sheet (desktop): save the picture and open WhatsApp with the text
+  if (file) {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    toast('Picture saved. Add it to your status in WhatsApp.');
+  }
+  window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
+}
+function dayDoneSheet(mat, L, D) {
+  openSheet(`
+    <div style="text-align:center">
+      <img src="${shareImg(mat, D)}" alt="" class="share-preview" onerror="this.remove()">
+      <h3>Day ${pad(D)} complete! 🎉</h3>
+      <div class="small muted">${matById(mat).full} · Level ${L}. Share it on your WhatsApp status.</div>
+    </div>
+    <div class="row mt">
+      <button class="btn ghost grow" data-sheet="cancel">Later</button>
+      <button class="btn wa grow" data-sheet="share">${ic('wa')} Share on WhatsApp</button>
+    </div>`, e => { if (e.target.closest('[data-sheet="share"]')) { shareDay(mat, L, D); closeSheet(); } });
+}
+
 function openReader(mat, L, D) {
   ui.read = { mat, L, D };
   ui.tab = 'reader';
@@ -1123,6 +1341,7 @@ function render() {
   document.body.classList.toggle('reading', ui.tab === 'reader');
   renderTimerPill();
   bindInputs();
+  syncYt();
 }
 
 function bindInputs() {
@@ -1277,6 +1496,9 @@ function importBackup(e) {
 }
 
 document.addEventListener('keydown', e => {
+  if (e.key === ' ' && ui.tab === 'reader' && yt.ready && !/INPUT|TEXTAREA|BUTTON/.test(e.target.tagName)) {
+    e.preventDefault(); if (ytPlaying()) yt.player.pauseVideo(); else yt.player.playVideo();
+  }
   if (e.key === 'Enter' && !users.current && (e.target.id === 'l-batch' || e.target.id === 'l-roll')) doLogin();
 });
 
@@ -1328,14 +1550,33 @@ document.addEventListener('click', e => {
       const { mat, L, D } = ui.read, i = nextInDay(mat, L, D);
       if (i) {
         state.items[itemKey(mat, L, D, i)] = true; save(); render();
-        toast(i === ITEMS ? `Day ${pad(D)} complete. Great work!` : `Read #${pad(i)} done. Read it again!`);
+        const nxt = nextInDay(mat, L, D);
+        if (!nxt) dayDoneSheet(mat, L, D);
+        toast(i === ITEMS ? `Day ${pad(D)} complete. Great work!`
+          : mat === 'lm' ? `Round ${i} done. Next: ${stageOf(nxt).name} (#${pad(nxt)})` : `Read #${pad(i)} done. Read it again!`);
+        if (mat === 'lm' && yt.ready) { yt.player.seekTo(0, true); yt.player.pauseVideo(); }
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
       break;
     }
+    case 'ytToggle': if (yt.ready) { if (ytPlaying()) yt.player.pauseVideo(); else yt.player.playVideo(); } break;
+    case 'ytSkip': if (yt.ready) { const t = Math.max(0, yt.player.getCurrentTime() + Number(el.dataset.v)); yt.player.seekTo(t, true); yt.segStart = t; } break;
+    case 'ytRepeat': if (yt.ready) {
+      const now = yt.player.getCurrentTime();
+      const t = Math.max(0, now - yt.segStart < 1 ? now - 4 : yt.segStart);
+      yt.player.seekTo(t, true); yt.player.playVideo();
+    } break;
+    case 'ytRate': ui.ytRate = Number(el.dataset.v); if (yt.ready) yt.player.setPlaybackRate(ui.ytRate);
+      document.querySelectorAll('.yt-speed button').forEach(b => b.classList.toggle('on', Number(b.dataset.v) === ui.ytRate)); break;
+    case 'ytAuto': ui.autoPause = Number(el.dataset.v);
+      document.querySelectorAll('.yt-auto button').forEach(b => b.classList.toggle('on', Number(b.dataset.v) === ui.autoPause));
+      if (ytPlaying()) ytAutoArm(); else ytAutoClear(); break;
+    case 'shareDay': if (ui.read) shareDay(ui.read.mat, ui.read.L, ui.read.D); break;
     case 'rtick': {
       const { mat, L, D } = ui.read, k = itemKey(mat, L, D, Number(el.dataset.i));
+      const wasDone = !nextInDay(mat, L, D);
       if (state.items[k]) delete state.items[k]; else state.items[k] = true;
+      if (!wasDone && !nextInDay(mat, L, D)) setTimeout(() => dayDoneSheet(mat, L, D), 50);
       save(); const y = window.scrollY; render(); window.scrollTo(0, y); break;
     }
     case 'readNav': {

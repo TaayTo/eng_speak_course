@@ -70,5 +70,20 @@ window.CONTENT = {
         moral: 'Moral: "Think smart and be innovative."'
       }
     ]
+  },
+  // Listening: one YouTube video per day. CONTENT.lm[level][day-1] = { yt: videoId }
+  lm: {
+    1: [
+      { yt: 'v4u6zvGVLBg' },
+      { yt: '4VhgGe3qyBY' },
+      { yt: 'IpM8nj-eeew' },
+      { yt: 'D7QqbGx6H_g' },
+      { yt: 'zwE15sdxyrk' },
+      { yt: 'dWE0YEib6oo' },
+      { yt: '4BgWg2EAmww' },
+      { yt: '2Cys1d_D44w' },
+      { yt: 'srGV9lPM-AM' },
+      { yt: 'VlLE76hC9eM' }
+    ]
   }
 };

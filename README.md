@@ -6,6 +6,8 @@ A mobile-first study tracker for the AJ Classes spoken-English course. Students 
 
 - **Today:** today's progress as one line split by material (R.M · L.M · C.P.M), a ring for each material, and per-material timers.
 - **Reader:** Level 1 reading stories built into the app. Read a story, tap *I've read it once*, and repeat 10 times to finish the day.
+- **Listening:** Level 1 YouTube videos play inside the app with play/pause, ±5s, repeat-last-part, speed and auto-pause. Each day is 10 rounds: 4 Listening, 4 Imitation, 2 Shadowing.
+- **Share:** finishing a day offers to share that day's picture (app/share/) and the app link on WhatsApp status.
 - **Tracker:** Level → Reading / Listening / Conversation → Day 01–10 → items 01–10, the same layout as the paper tracker sheet. Levels 2–5 stay locked until the previous level is complete and its programme has been added.
 - **Attendance:** monthly calendar (present / absent / studied) plus a yearly overview.
 - **Guide:** a time calculator (days = 100 hrs ÷ daily time) and study tips.
