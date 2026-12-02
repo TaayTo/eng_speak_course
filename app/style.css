@@ -519,8 +519,13 @@ label.p-avatar img { position: absolute; inset: 0; }
 .yt-btns .btn.icon small { position: absolute; font-size: 8.5px; font-weight: 800; top: 50%; left: 50%; transform: translate(-50%, -45%); }
 .yt-btns .yt-play { width: 54px; min-height: 54px; border-radius: 50%; }
 .yt-btns .yt-play svg.i { width: 22px; height: 22px; }
-.yt-speed { margin-left: auto; }
-.yt-speed button, .yt-auto .seg button { padding: 6px 10px; font-size: 13px; }
+.yt-rate { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); display: grid; gap: 8px; }
+.yt-speed button { padding: 8px 0; font-size: 13.5px; min-width: 0; }
+.yt-speed button.on { background: var(--lm); color: #fff; }
+.yt-rate-ends { font-size: 12px; color: var(--muted); }
+.yt-rate-ends span { display: inline-flex; align-items: center; gap: 2px; }
+.yt-rate-ends svg.i { width: 13px; height: 13px; }
+.yt-auto .seg button { padding: 6px 10px; font-size: 13px; }
 .yt-auto { gap: 10px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
 .stage-card { border-left: 4px solid var(--lm); }
 .stage-dots + .stage-dots { margin-top: 10px; }

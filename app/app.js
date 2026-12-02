@@ -908,6 +908,18 @@ const STAGES = [
   { id: 'shadow', name: 'Shadowing', from: 9, to: 10, icon: 'mic',
     tip: 'Speak along with the speaker at the same time, copying the speed, stress and tone. Don\'t pause.' },
 ];
+const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
+const curRate = () => (SPEEDS.includes(state.ytRate) ? state.ytRate : 1);
+const rateLabel = v => (v < 1 ? 'slow' : v > 1 ? 'fast' : 'normal');
+function setRate(v, fromPlayer) {
+  v = SPEEDS.includes(v) ? v : 1;
+  if (state.ytRate !== v) { state.ytRate = v; save(); }
+  if (!fromPlayer && yt.ready) yt.player.setPlaybackRate(v);
+  document.querySelectorAll('.yt-speed button').forEach(b => { const on = Number(b.dataset.v) === v; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+  const val = document.getElementById('ytRateVal'), txt = document.getElementById('ytRateTxt');
+  if (val) val.textContent = `${v}×`; if (txt) txt.textContent = rateLabel(v);
+  if (ytPlaying()) ytAutoArm();
+}
 const stageOf = i => STAGES.find(s => i >= s.from && i <= s.to) || STAGES[0];
 const yt = { player: null, ready: false, apiP: null, vid: null, autoT: null, segStart: 0, tick: null };
 if (!('autoPause' in ui)) ui.autoPause = 0;
@@ -924,8 +936,7 @@ function viewListen(m, c, L, D) {
     }).join('')}</div></div>`).join('');
   const hasPrev = D > 1 || L > 1;
   const hasNext = !!getContent(mat, D < DAYS ? L : L + 1, D < DAYS ? D + 1 : 1);
-  const speeds = [0.75, 1, 1.25];
-  const rate = ui.ytRate || 1;
+  const rate = curRate();
   return `
     <div class="reader-bar">
       <button class="btn icon ghost" data-action="closeReader" aria-label="Back">${ic('left')}</button>
@@ -941,7 +952,11 @@ function viewListen(m, c, L, D) {
         <button class="btn icon ghost" data-action="ytRepeat" aria-label="Repeat the last part">${ic('repeat')}</button>
         <button class="btn icon fill lm yt-play" data-action="ytToggle" aria-label="Play or pause" id="ytPlayBtn">${ic('play')}</button>
         <button class="btn icon ghost" data-action="ytSkip" data-v="5" aria-label="Forward 5 seconds">${ic('fwd')}<small>5</small></button>
-        <div class="seg yt-speed" role="group" aria-label="Speed">${speeds.map(v => `<button class="${rate === v ? 'on' : ''}" data-action="ytRate" data-v="${v}">${v}×</button>`).join('')}</div>
+      </div>
+      <div class="yt-rate">
+        <div class="row between small"><b>Playback speed</b><span><b id="ytRateVal">${rate}×</b> <span class="muted" id="ytRateTxt">${rateLabel(rate)}</span></span></div>
+        <div class="seg yt-speed" role="group" aria-label="Playback speed">${SPEEDS.map(v => `<button class="${rate === v ? 'on' : ''}" data-action="ytRate" data-v="${v}" aria-pressed="${rate === v}">${v}×</button>`).join('')}</div>
+        <div class="row between yt-rate-ends"><span>${ic('left')} Slower</span><span>Faster ${ic('right')}</span></div>
       </div>
       ${st.id === 'imitate' ? `<div class="row yt-auto"><span class="small grow"><b>Auto-pause</b> after every</span>
         <div class="seg">${[0, 3, 5, 8].map(v => `<button class="${ui.autoPause === v ? 'on' : ''}" data-action="ytAuto" data-v="${v}">${v ? v + 's' : 'Off'}</button>`).join('')}</div></div>` : ''}
@@ -998,16 +1013,23 @@ function ytPlace() {
   Object.assign(wrap.style, { top: `${r.top + window.scrollY}px`, left: `${r.left + window.scrollX}px`, width: `${r.width}px`, height: `${r.height}px` });
   wrap.hidden = false;
 }
+// YouTube can ignore a speed set right as playback starts, so check again shortly after
+function ytApplyRate() {
+  [0, 400, 1200].forEach(ms => setTimeout(() => {
+    if (yt.ready && yt.player.getPlaybackRate && yt.player.getPlaybackRate() !== curRate()) yt.player.setPlaybackRate(curRate());
+  }, ms));
+}
 function ytAutoClear() { clearTimeout(yt.autoT); yt.autoT = null; }
 function ytAutoArm() {
   ytAutoClear();
   const n = ui.autoPause, st = ui.read && stageOf(nextInDay(ui.read.mat, ui.read.L, ui.read.D) || ITEMS);
   if (!n || !st || st.id !== 'imitate') return;
-  yt.autoT = setTimeout(() => { if (ytPlaying()) { yt.player.pauseVideo(); toast('Now say it out loud, then press play'); } }, n * 1000 / (ui.ytRate || 1));
+  yt.autoT = setTimeout(() => { if (ytPlaying()) { yt.player.pauseVideo(); toast('Now say it out loud, then press play'); } }, n * 1000 / curRate());
 }
 function ytOnState(e) {
   if (e.data === 1) {
-    if (yt.player.getPlaybackRate() !== (ui.ytRate || 1)) yt.player.setPlaybackRate(ui.ytRate || 1);
+    yt.playAt = Date.now();
+    ytApplyRate();
     yt.segStart = yt.player.getCurrentTime(); ytAutoArm();
   }
   else ytAutoClear();
@@ -1047,15 +1069,17 @@ function syncYt() {
   yt.vid = c.yt;
   ytApi().then(() => {
     if (yt.vid !== c.yt) return;
-    if (yt.player && yt.ready) { yt.player.cueVideoById(c.yt); yt.player.setPlaybackRate(ui.ytRate || 1); return; }
+    if (yt.player && yt.ready) { yt.player.cueVideoById(c.yt); yt.player.setPlaybackRate(curRate()); return; }
     if (yt.player) return;
     yt.player = new YT.Player('ytPlayer', {
       videoId: c.yt,
       host: 'https://www.youtube-nocookie.com',
       playerVars: { playsinline: 1, rel: 0, modestbranding: 1, controls: 1, fs: 1 },
       events: {
-        onReady: () => { yt.ready = true; yt.player.setPlaybackRate(ui.ytRate || 1); if (yt.vid !== c.yt) yt.player.cueVideoById(yt.vid); ytUi(); },
+        onReady: () => { yt.ready = true; yt.player.setPlaybackRate(curRate()); if (yt.vid !== c.yt) yt.player.cueVideoById(yt.vid); ytUi(); },
         onStateChange: ytOnState,
+        // a change made in YouTube's own menu; ignore the player's start-up reset
+        onPlaybackRateChange: e => { if (ytPlaying() && Date.now() - (yt.playAt || 0) > 2000) setRate(e.data, true); },
       },
     });
   });
@@ -1559,15 +1583,19 @@ document.addEventListener('click', e => {
       }
       break;
     }
-    case 'ytToggle': if (yt.ready) { if (ytPlaying()) yt.player.pauseVideo(); else yt.player.playVideo(); } break;
+    case 'ytToggle':
+      if (!yt.ready) { toast('Video is still loading…'); break; }
+      if (ytPlaying()) { yt.player.pauseVideo(); break; }
+      yt.player.playVideo();
+      setTimeout(() => { if (yt.ready && [-1, 5].includes(yt.player.getPlayerState())) toast('Tap the video once to start it'); }, 2500);
+      break;
     case 'ytSkip': if (yt.ready) { const t = Math.max(0, yt.player.getCurrentTime() + Number(el.dataset.v)); yt.player.seekTo(t, true); yt.segStart = t; } break;
     case 'ytRepeat': if (yt.ready) {
       const now = yt.player.getCurrentTime();
       const t = Math.max(0, now - yt.segStart < 1 ? now - 4 : yt.segStart);
       yt.player.seekTo(t, true); yt.player.playVideo();
     } break;
-    case 'ytRate': ui.ytRate = Number(el.dataset.v); if (yt.ready) yt.player.setPlaybackRate(ui.ytRate);
-      document.querySelectorAll('.yt-speed button').forEach(b => b.classList.toggle('on', Number(b.dataset.v) === ui.ytRate)); break;
+    case 'ytRate': setRate(Number(el.dataset.v)); toast(`Speed ${el.dataset.v}×`); break;
     case 'ytAuto': ui.autoPause = Number(el.dataset.v);
       document.querySelectorAll('.yt-auto button').forEach(b => b.classList.toggle('on', Number(b.dataset.v) === ui.autoPause));
       if (ytPlaying()) ytAutoArm(); else ytAutoClear(); break;
