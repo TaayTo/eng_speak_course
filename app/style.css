@@ -538,3 +538,4 @@ label.p-avatar img { position: absolute; inset: 0; }
 .btn.wa:active { background: #1ebe5b; }
 .share-preview { width: 100%; max-width: 260px; aspect-ratio: 1; object-fit: cover; border-radius: 16px; margin: 4px auto 12px; display: block; box-shadow: var(--shadow); }
 .read-dock.flat { position: static; box-shadow: none; margin-bottom: 14px; }
+.share-caption { text-align: left; font-size: 13px; line-height: 1.5; padding: 10px 12px; border-radius: 12px; background: var(--card-2, rgba(0,0,0,.04)); border: 1px dashed var(--line, #ddd); white-space: normal; user-select: text; }

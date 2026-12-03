@@ -1092,42 +1092,69 @@ window.addEventListener('resize', () => { if (ui.tab === 'reader') ytPlace(); })
    text and the app link are shared. */
 const shareImg = (mat, D) => `share/${matById(mat).name.toLowerCase()}-day-${pad(D)}.jpg`;
 function shareText(mat, L, D) {
-  const m = matById(mat);
-  return `✅ ${m.full} · Level ${L} · Day ${pad(D)} complete!\nAJ Classes English Speaking practice.\nJoin me: ${location.origin}/`;
+  const m = matById(mat), icon = { listening: '🎧', reading: '📖', conversation: '🗣️' }[m.name.toLowerCase()] || '✅';
+  return `${icon} ${m.full} – Day ${pad(D)} Complete ✅\n` +
+    `10 Days Challenge: Day ${pad(D)} of 10 done 💪\n` +
+    `Level ${L} · AJ Classes English Speaking\n` +
+    `Practice with me 👉 ${location.origin}/`;
+}
+// the poster is fetched as soon as the sheet opens, so the tap shares at once
+const shareFiles = {};
+function shareFile(mat, D) {
+  const url = shareImg(mat, D);
+  if (!shareFiles[url]) shareFiles[url] = fetch(url).then(async r => {
+    if (!r.ok || !(r.headers.get('content-type') || '').startsWith('image/')) return null;
+    const b = await r.blob();
+    return new File([b], `day-${pad(D)}-complete.jpg`, { type: b.type || 'image/jpeg' });
+  }).catch(() => { delete shareFiles[url]; return null; });
+  return shareFiles[url];
+}
+async function copyText(t) {
+  try { await navigator.clipboard.writeText(t); return true; } catch (e) {}
+  try {
+    const ta = document.createElement('textarea'); ta.value = t; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select(); const ok = document.execCommand('copy'); ta.remove(); return ok;
+  } catch (e) { return false; }
 }
 async function shareDay(mat, L, D) {
   const text = shareText(mat, L, D);
-  let file = null;
+  // WhatsApp status sometimes drops the caption, so it is also on the clipboard
+  const copied = copyText(text);
+  const file = await shareFile(mat, D);
   try {
-    const r = await fetch(shareImg(mat, D));
-    if (r.ok && (r.headers.get('content-type') || '').startsWith('image/')) {
-      const b = await r.blob();
-      file = new File([b], `day-${pad(D)}-complete.jpg`, { type: b.type || 'image/jpeg' });
+    if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file], text });
+      if (await copied) toast('Caption copied. If it is missing, long-press and Paste.');
+      return;
     }
-  } catch (e) { /* offline: share text only */ }
-  try {
-    if (file && navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], text }); return; }
     if (!file && navigator.share) { await navigator.share({ text }); return; }
   } catch (e) { if (e && e.name === 'AbortError') return; }
   // no share sheet (desktop): save the picture and open WhatsApp with the text
   if (file) {
     const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name;
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-    toast('Picture saved. Add it to your status in WhatsApp.');
+    toast('Poster saved and caption copied. Add them to your WhatsApp status.');
   }
   window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
 }
 function dayDoneSheet(mat, L, D) {
+  shareFile(mat, D);
+  const text = shareText(mat, L, D);
   openSheet(`
     <div style="text-align:center">
       <img src="${shareImg(mat, D)}" alt="" class="share-preview" onerror="this.remove()">
       <h3>Day ${pad(D)} complete! 🎉</h3>
-      <div class="small muted">${matById(mat).full} · Level ${L}. Share it on your WhatsApp status.</div>
+      <div class="small muted">Your poster and caption are ready. One tap to post on WhatsApp status.</div>
     </div>
+    <div class="share-caption mt">${esc(text).replace(/\n/g, '<br>')}</div>
     <div class="row mt">
-      <button class="btn ghost grow" data-sheet="cancel">Later</button>
-      <button class="btn wa grow" data-sheet="share">${ic('wa')} Share on WhatsApp</button>
-    </div>`, e => { if (e.target.closest('[data-sheet="share"]')) { shareDay(mat, L, D); closeSheet(); } });
+      <button class="btn ghost grow" data-sheet="copy">Copy caption</button>
+      <button class="btn wa grow" data-sheet="share">${ic('wa')} Post to WhatsApp</button>
+    </div>
+    <button class="btn ghost block mt" data-sheet="cancel">Later</button>`, e => {
+      if (e.target.closest('[data-sheet="share"]')) { shareDay(mat, L, D); closeSheet(); }
+      else if (e.target.closest('[data-sheet="copy"]')) copyText(text).then(ok => toast(ok ? 'Caption copied.' : 'Could not copy.'));
+    });
 }
 
 function openReader(mat, L, D) {
